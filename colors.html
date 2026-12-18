@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Flash Speed Test</title>
+<script id="hatch-space-target">
+    (() => {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const root = document.documentElement;
+      const target = params.get("hatch_target");
+      if (target === "tv" || target === "charm" || target === "display_glasses") root.dataset.hatchTarget = target;
+      const widget = params.get("hatch_view") === "widget";
+      root.dataset.hatchView = widget ? "widget" : "app";
+      if (widget) {
+        root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+        root.dataset.hatchInstance = params.get("hatch_instance") || "";
+        const sizes = ["small", "medium", "large", "watch", "watch_round"];
+        root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+        const style = document.createElement("style");
+        style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+        document.head.prepend(style);
+      }
+    })();
+  </script>
+<style>
+  :root{ --bg:#0c0e12; --surface:#161a21; --surface2:#21262f; --text:#f2f4f8; --muted:#9aa3b2; --line:#2a303c; --accent:#5b7cff; color-scheme: light dark; }
+  @media (prefers-color-scheme: light){ :root{ --bg:#eef0f3; --surface:#fff; --surface2:#e6e8ec; --text:#101216; --muted:#5b6472; --line:#d7dae0; --accent:#1a56ff; } }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:ui-sans-system,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+  body{padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px))}
+  button{font:inherit;min-height:44px;cursor:pointer}
+
+  /* ===== FULL-SCREEN FLASH SHELL ===== */
+  #flashShell{position:relative;width:100%;height:100dvh;min-height:420px;overflow:hidden;background:#111;touch-action:none;user-select:none;-webkit-user-select:none}
+  #flashColor{position:absolute;inset:0;background:#304ffe}
+
+  /* ===== EDGE SLIDERS — one per edge, never cover centre ===== */
+  .edge{position:absolute;z-index:5;background:rgba(0,0,0,.62);color:#fff;display:flex;align-items:center;gap:10px;padding:8px 12px;backdrop-filter:blur(2px)}
+  .edge .edge-label{font-size:11px;font-weight:800;letter-spacing:.07em;white-space:nowrap;flex-shrink:0}
+  .edge .edge-value{font-family:ui-monospace,Menlo,monospace;font-size:14px;font-weight:800;white-space:nowrap;min-width:64px;flex-shrink:0}
+  .edge-top .track,.edge-bottom .track{margin:0 14px}
+  .edge .track{position:relative;flex:1;background:rgba(255,255,255,.28);border-radius:999px}
+  .edge .fill{position:absolute;background:#fff;border-radius:999px}
+  .edge .thumb{position:absolute;width:38px;height:38px;border-radius:50%;background:#fff;border:3px solid #000;box-shadow:0 1px 6px rgba(0,0,0,.5);transform:translate(-50%,-50%);pointer-events:none}
+  /* top — SPEED horizontal */
+  .edge-top{left:0;right:0;top:0;height:56px}
+  .edge-top .track{height:12px}
+  .edge-top .fill{left:0;top:0;bottom:0}
+  .edge-top .thumb{top:50%}
+  /* bottom — MODE horizontal */
+  .edge-bottom{left:0;right:0;bottom:0;height:56px}
+  .edge-bottom .track{height:12px}
+  .edge-bottom .fill{left:0;top:0;bottom:0}
+  .edge-bottom .thumb{top:50%}
+  .edge-bottom .edge-value{min-width:104px;text-align:right}
+  /* right — BRIGHTNESS vertical */
+  .edge-right{top:56px;bottom:56px;right:0;width:56px;flex-direction:column;padding:12px 8px}
+  .edge-right .edge-label{writing-mode:vertical-rl;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;background:rgba(0,0,0,.88);padding:8px 3px;border-radius:999px;z-index:3}
+  .edge-right .end,.edge-left .end{font-weight:900;font-size:16px;line-height:1;z-index:2}
+  .edge-right .track{width:12px;flex:1}
+  .edge-right .fill{left:0;right:0;bottom:0}
+  .edge-right .thumb{left:50%}
+  .edge-right .edge-value{min-width:0;font-size:12px}
+  /* left — PAIR vertical: A at TOP, B at BOTTOM */
+  .edge-left{top:56px;bottom:56px;left:0;width:56px;flex-direction:column;padding:12px 8px}
+  .edge-left .edge-label{writing-mode:vertical-rl;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(180deg);pointer-events:none;background:rgba(0,0,0,.88);padding:8px 3px;border-radius:999px;z-index:3}
+  .edge-left .end.active{color:#ffd60a;transform:scale(1.35)}
+  #pairVal{display:none}
+  .edge-left .track{width:12px;flex:1}
+  .edge-left .fill{left:0;right:0;top:0}
+  .edge-left .thumb{left:50%}
+  .edge-left .edge-value{min-width:0;font-size:12px}
+  .edge:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+
+  /* ===== CENTRE OVERLAY (only when stopped) ===== */
+  #centerOverlay{position:absolute;left:64px;right:64px;top:64px;bottom:64px;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;color:#fff}
+  #centerOverlay.hidden{display:none}
+  #startBtn{width:min(240px,72%);height:104px;border-radius:22px;border:3px solid #fff;background:rgba(0,0,0,.78);color:#fff;font-size:26px;font-weight:900;letter-spacing:.02em}
+  #centerInfo{background:rgba(0,0,0,.72);padding:8px 14px;border-radius:999px;font-size:15px;font-weight:700;line-height:1.4}
+  #centerInfo small{display:block;font-weight:600;opacity:.85;font-size:12.5px}
+  #pickBtn{min-height:56px;padding:10px 18px;border-radius:999px;border:2px solid #fff;background:rgba(0,0,0,.72);color:#fff;font-weight:800;font-size:16px}
+  .pairPreview{display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.72);padding:8px 12px;border-radius:14px;font-weight:800;font-size:14px}
+  .pairPreview .chip{width:40px;height:40px;border-radius:10px;border:2px solid #fff;display:inline-block;vertical-align:middle}
+  .pairPreview .chip.active{outline:3px solid #ffd60a;outline-offset:2px}
+
+  /* ===== SWATCH PANEL (only when picking, flashing paused) ===== */
+  #swatchPanel{position:absolute;left:60px;right:60px;top:60px;bottom:60px;z-index:6;background:rgba(8,8,10,.96);color:#fff;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  #swatchPanel[hidden]{display:none}
+  #swatchPanel h2{margin:0;font-size:18px;line-height:1.25}
+  #swatchPanel p{margin:0;font-size:14px;opacity:.9;line-height:1.4}
+  #nextTap{font-weight:800;background:#222;border-radius:999px;padding:6px 12px;display:inline-block}
+  .swatchGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;flex:1}
+  .swatch{border:3px solid rgba(255,255,255,.35);border-radius:16px;min-height:64px;padding:0}
+  .swatch.selectedA{border-color:#fff;box-shadow:inset 0 0 0 3px #000, 0 0 0 3px #fff}
+  #swatchDone{height:60px;border-radius:14px;border:none;background:#fff;color:#000;font-size:18px;font-weight:900}
+
+  /* ===== DETAILS BELOW (phone / desktop only) ===== */
+  #appDetails{max-width:860px;margin:0 auto;padding:16px}
+  .warn{background:#2a1512;border:1px solid #5a2a22;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-bottom:12px}
+  @media (prefers-color-scheme: light){ .warn{background:#fff1f0;border-color:#f2c6c0} }
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media(max-width:560px){ .stats{grid-template-columns:1fr 1fr} }
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .stat small{display:block;color:var(--muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+  .stat strong{font-family:ui-monospace,Menlo,monospace;font-size:25px;font-weight:800}
+  .stat span{color:var(--muted);font-size:13px;font-weight:600}
+  .explain{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px;font-size:14.5px;line-height:1.6;color:var(--muted)}
+  .explain b{color:var(--text)} .explain ul{margin:8px 0 0 18px;padding:0} .explain li{margin:6px 0}
+
+  /* ===== CHARM ===== */
+  html[data-hatch-target="charm"]{color-scheme:dark only}
+  html[data-hatch-target="charm"] body{background:#000;overflow:hidden}
+  html[data-hatch-target="charm"] #appDetails{display:none}
+  html[data-hatch-target="charm"] #flashShell{position:fixed;left:50%;top:50%;width:480px;height:480px;min-height:480px}
+  /* Charm rounded corners (144px radius): pull the edge strips in off the corners so every label sits on the flat part of its edge */
+  html[data-hatch-target="charm"] .edge-top{top:12px;left:92px;right:92px;height:52px;border-radius:999px}
+  html[data-hatch-target="charm"] .edge-bottom{bottom:12px;left:92px;right:92px;height:52px;border-radius:999px}
+  html[data-hatch-target="charm"] .edge-left{left:12px;top:148px;bottom:148px;width:52px;border-radius:999px}
+  html[data-hatch-target="charm"] .edge-right{right:12px;top:148px;bottom:148px;width:52px;border-radius:999px}
+  html[data-hatch-target="charm"] #centerOverlay{left:72px;right:72px;top:72px;bottom:72px}
+  html[data-hatch-target="charm"] #swatchPanel{left:68px;right:68px;top:68px;bottom:68px}
+</style>
+</head>
+<body>
+
+<div id="flashShell" aria-label="Flash Speed Test">
+  <div id="flashColor"></div>
+
+  <!-- TOP EDGE: SPEED -->
+  <div class="edge edge-top" id="edgeSpeed" role="slider" tabindex="0" aria-label="Speed, flashes per second" aria-valuemin="1" aria-valuemax="60" aria-valuenow="10">
+    <span class="edge-label">SPEED</span>
+    <div class="track"><div class="fill"></div><div class="thumb"></div></div>
+    <span class="edge-value" id="speedVal">10 Hz</span>
+  </div>
+
+  <!-- LEFT EDGE: ALTERNATING PAIR SLOT -->
+  <div class="edge edge-left" id="edgePair" role="slider" tabindex="0" aria-label="Alternating pair, A at top, B at bottom" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+    <span class="end active" id="endA" aria-hidden="true">A</span>
+    <span class="edge-label">PAIR</span>
+    <div class="track"><div class="fill"></div><div class="thumb"></div></div>
+    <span class="end" id="endB" aria-hidden="true">B</span>
+    <span class="edge-value" id="pairVal">A</span>
+  </div>
+
+  <!-- RIGHT EDGE: BRIGHTNESS -->
+  <div class="edge edge-right" id="edgeBright" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="20" aria-valuemax="100" aria-valuenow="100">
+    <span class="end" aria-hidden="true">+</span>
+    <span class="edge-label">BRIGHT</span>
+    <div class="track"><div class="fill"></div><div class="thumb"></div></div>
+    <span class="end" aria-hidden="true">−</span>
+    <span class="edge-value" id="brightVal">100%</span>
+  </div>
+
+  <!-- BOTTOM EDGE: COLOR MODE -->
+  <div class="edge edge-bottom" id="edgeMode" role="slider" tabindex="0" aria-label="Colour mode" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
+    <span class="edge-label">MODE</span>
+    <div class="track"><div class="fill"></div><div class="thumb"></div></div>
+    <span class="edge-value" id="modeVal">RANDOM</span>
+  </div>
+
+  <!-- CENTRE (stopped only) -->
+  <div id="centerOverlay">
+    <button id="startBtn" type="button">▶ START</button>
+    <div id="centerInfo"><span id="infoMain">10 Hz • RANDOM</span><small id="infoSub">Actual: 0.0 Hz • 0 flashes • Tap START, tap centre to stop</small></div>
+    <div class="pairPreview" id="pairPreview">
+      <span>Pair:</span>
+      <span class="chip active" id="chipA" style="background:#ff2d55"></span><span>A</span>
+      <span class="chip" id="chipB" style="background:#0a84ff"></span><span>B</span>
+    </div>
+    <button id="pickBtn" type="button">🎨 Tap colours for the pair</button>
+  </div>
+
+  <!-- SWATCHES: tap only, no hue slider -->
+  <div id="swatchPanel" hidden>
+    <h2>Tap two colours</h2>
+    <p>The screen will flip between just those two. No slider picks a colour — only a tap does.</p>
+    <div><span id="nextTap">Next tap sets: A</span></div>
+    <div class="swatchGrid" id="swatchGrid"></div>
+    <button id="swatchDone" type="button">Done</button>
+  </div>
+</div>
+
+<main id="appDetails">
+  <div class="warn"><b>Photosensitivity warning:</b> This page flashes bright colours. If flashing lights affect you, don't start it. It never starts on its own — you press START.</div>
+  <div class="stats" aria-live="polite">
+    <div class="stat"><small>Requested</small><strong id="statReq">10.0</strong> <span>Hz</span></div>
+    <div class="stat"><small>Actually flashing</small><strong id="statActual">0.0</strong> <span>Hz</span></div>
+    <div class="stat"><small>Interval</small><strong id="statMs">100</strong> <span>ms</span></div>
+    <div class="stat"><small>Flashes</small><strong id="statCount">0</strong> <span>total</span></div>
+  </div>
+  <section class="explain">
+    <h2 style="color:var(--text);margin:0 0 8px;font-size:16px">How the edge sliders work</h2>
+    <ul>
+      <li><b>Top edge — Speed:</b> drag left/right, 1 to 60 flashes per second. At 60 it tries for one new colour per frame.</li>
+      <li><b>Bottom edge — Colour mode:</b> drag to one of 4 stops: <b>Random</b> (any colour), <b>Reds</b> (random shades weighted to red), <b>Blues</b> (weighted to blue), <b>Alternating</b> (just your two tapped colours).</li>
+      <li><b>Right edge — Brightness:</b> drag up for brighter, down for dimmer.</li>
+      <li><b>Left edge — Alternating pair:</b> drag up for colour <b>A</b>, down for colour <b>B</b> — it chooses which slot your next swatch tap fills. The colours themselves are <b>only ever picked by tapping swatches</b>, never by a slider.</li>
+      <li>The whole centre stays a single solid colour — no graphics, no text over it while it flashes. Edge sliders stay at the edges. Tap the centre while flashing to stop.</li>
+      <li>Your screen can only show a new frame when it refreshes, usually 60 Hz, so the “Actually flashing” number is the honest measured rate.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+(function(){
+  var MODES = [
+    {key:'random', name:'RANDOM'},
+    {key:'reds', name:'REDS'},
+    {key:'blues', name:'BLUES'},
+    {key:'alternating', name:'ALTERNATING'}
+  ];
+  var SWATCHES = ['#000000','#ffffff','#ff0000','#ff6a00','#ffd60a','#a6ff00','#00c853','#00e5ff','#0066ff','#7c4dff','#ff00ff','#ff5c8a'];
+
+  var state = {
+    running:false, hz:10, modeIdx:0, brightness:100, pairSlot:0,
+    colorA:'#ff2d55', colorB:'#0a84ff', altFlip:false,
+    currentColor:'#304ffe', count:0, lastChange:0, changeTimes:[], rafId:null,
+    picking:false, pickStage:0
+  };
+
+  var flashColor = document.getElementById('flashColor');
+  var centerOverlay = document.getElementById('centerOverlay');
+  var swatchPanel = document.getElementById('swatchPanel');
+
+  /* ---------- colour generation ---------- */
+  function rnd(a,b){ return a + Math.random()*(b-a); }
+  function hsl(h,s,l){ return 'hsl('+Math.round(h)+','+Math.round(s)+'%,'+Math.round(l)+'%)'; }
+  function nextColor(){
+    var mode = MODES[state.modeIdx].key;
+    if(mode==='alternating'){
+      state.altFlip = !state.altFlip;
+      return state.altFlip ? state.colorA : state.colorB;
+    }
+    if(mode==='reds'){
+      var h = Math.random()<0.5 ? rnd(340,360) : rnd(0,22);
+      return hsl(h, rnd(80,100), rnd(38,62));
+    }
+    if(mode==='blues'){
+      return hsl(rnd(195,255), rnd(75,100), rnd(38,62));
+    }
+    return hsl(rnd(0,360), rnd(70,100), rnd(40,62));
+  }
+  function applyColor(col){
+    state.currentColor = col;
+    flashColor.style.background = col;
+    flashColor.style.filter = 'brightness('+(state.brightness/100)+')';
+  }
+
+  /* ---------- generic edge slider ---------- */
+  function makeSlider(id, opts){
+    var el = document.getElementById(id);
+    var track = el.querySelector('.track');
+    var fill = el.querySelector('.fill');
+    var thumb = el.querySelector('.thumb');
+    var dragging=false;
+    function fractionFromEvent(e){
+      var r = track.getBoundingClientRect();
+      var f;
+      if(opts.vertical){
+        f = (e.clientY - r.top) / r.height; // 0 top, 1 bottom
+        if(opts.invertVertical) f = 1 - f;
+      } else {
+        f = (e.clientX - r.left) / r.width;
+      }
+      return Math.max(0, Math.min(1, f));
+    }
+    function valueFromFraction(f){
+      var raw = opts.min + f*(opts.max-opts.min);
+      var stepped = Math.round(raw/opts.step)*opts.step;
+      return Math.max(opts.min, Math.min(opts.max, stepped));
+    }
+    function render(){
+      var v = opts.get();
+      var f = (v-opts.min)/(opts.max-opts.min);
+      var pct = f*100;
+      if(opts.vertical){
+        var topPct = opts.invertVertical ? (100-pct) : pct;
+        thumb.style.top = topPct+'%'; thumb.style.left='50%';
+        if(opts.invertVertical){ fill.style.top = topPct+'%'; fill.style.bottom='0'; fill.style.height='auto'; }
+        else { fill.style.height = pct+'%'; }
+      } else {
+        thumb.style.left = pct+'%'; thumb.style.top='50%';
+        fill.style.width = pct+'%';
+      }
+      el.setAttribute('aria-valuenow', v);
+    }
+    function setFromEvent(e){ opts.set(valueFromFraction(fractionFromEvent(e))); render(); syncUI(); }
+    el.addEventListener('pointerdown', function(e){ dragging=true; el.setPointerCapture(e.pointerId); setFromEvent(e); e.stopPropagation(); });
+    el.addEventListener('pointermove', function(e){ if(dragging) setFromEvent(e); });
+    el.addEventListener('pointerup', function(){ dragging=false; });
+    el.addEventListener('pointercancel', function(){ dragging=false; });
+    el.addEventListener('keydown', function(e){
+      var v=opts.get();
+      if(e.key==='ArrowRight'||e.key==='ArrowUp'){ opts.set(Math.min(opts.max, v+opts.step)); }
+      else if(e.key==='ArrowLeft'||e.key==='ArrowDown'){ opts.set(Math.max(opts.min, v-opts.step)); }
+      else return;
+      e.preventDefault(); render(); syncUI();
+    });
+    return {render:render, el:el};
+  }
+
+  var sliders = {};
+  sliders.speed = makeSlider('edgeSpeed', {min:1,max:60,step:1, get:function(){return state.hz;}, set:function(v){state.hz=v; state.lastChange=0;}});
+  sliders.mode = makeSlider('edgeMode', {min:0,max:3,step:1, get:function(){return state.modeIdx;}, set:function(v){state.modeIdx=v;}});
+  sliders.bright = makeSlider('edgeBright', {vertical:true, invertVertical:true, min:20,max:100,step:1, get:function(){return state.brightness;}, set:function(v){state.brightness=v; applyColor(state.currentColor);}});
+  sliders.pair = makeSlider('edgePair', {vertical:true, invertVertical:false, min:0,max:1,step:1, get:function(){return state.pairSlot;}, set:function(v){state.pairSlot=v; state.pickStage=v;}});
+
+  /* ---------- swatches (tap only) ---------- */
+  var grid = document.getElementById('swatchGrid');
+  SWATCHES.forEach(function(c){
+    var b=document.createElement('button');
+    b.type='button'; b.className='swatch'; b.style.background=c;
+    b.setAttribute('aria-label','Pick colour '+c);
+    b.addEventListener('click', function(){ pickSwatch(c); });
+    grid.appendChild(b);
+  });
+  function pickSwatch(c){
+    // tap assigns to current slot (left slider / pick stage), then flips to the other slot
+    if(state.pickStage===0){ state.colorA=c; } else { state.colorB=c; }
+    state.modeIdx = 3; // tapping a pair colour means Alternating
+    state.pickStage = state.pickStage===0 ? 1 : 0;
+    state.pairSlot = state.pickStage;
+    if(!state.running) applyColor(state.pickStage===1 ? state.colorA : state.colorB);
+    sliders.mode.render(); sliders.pair.render();
+    syncUI();
+  }
+  function openSwatches(){
+    state.picking=true; state.pickStage=state.pairSlot;
+    swatchPanel.hidden=false; centerOverlay.classList.add('hidden'); syncUI();
+  }
+  function closeSwatches(){
+    state.picking=false; swatchPanel.hidden=true;
+    if(!state.running) centerOverlay.classList.remove('hidden');
+    syncUI();
+  }
+  document.getElementById('pickBtn').addEventListener('click', function(e){ e.stopPropagation(); openSwatches(); });
+  document.getElementById('pairPreview').addEventListener('click', function(e){ e.stopPropagation(); openSwatches(); });
+  document.getElementById('swatchDone').addEventListener('click', closeSwatches);
+
+  /* ---------- flash loop ---------- */
+  function actualHz(){
+    var now=performance.now();
+    state.changeTimes = state.changeTimes.filter(function(t){ return now-t<2000; });
+    if(state.changeTimes.length<2) return 0;
+    var span=(state.changeTimes[state.changeTimes.length-1]-state.changeTimes[0])/1000;
+    return span>0 ? (state.changeTimes.length-1)/span : 0;
+  }
+  function syncUI(){
+    document.getElementById('speedVal').textContent = state.hz+' Hz';
+    document.getElementById('modeVal').textContent = MODES[state.modeIdx].name;
+    document.getElementById('brightVal').textContent = state.brightness+'%';
+    document.getElementById('pairVal').textContent = state.pairSlot===0 ? 'A' : 'B';
+    document.getElementById('endA').classList.toggle('active', state.pairSlot===0);
+    document.getElementById('endB').classList.toggle('active', state.pairSlot===1);
+    document.getElementById('chipA').style.background = state.colorA;
+    document.getElementById('chipB').style.background = state.colorB;
+    document.getElementById('chipA').classList.toggle('active', state.pickStage===0);
+    document.getElementById('chipB').classList.toggle('active', state.pickStage===1);
+    document.getElementById('nextTap').textContent = 'Next tap sets: '+(state.pickStage===0?'A':'B');
+    document.getElementById('infoMain').textContent = state.hz+' Hz • '+MODES[state.modeIdx].name+' • '+state.brightness+'%';
+    var a=actualHz();
+    document.getElementById('infoSub').textContent = 'Actual: '+a.toFixed(1)+' Hz • '+state.count+' flashes • Tap START, tap centre to stop';
+    document.getElementById('statReq').textContent = Number(state.hz).toFixed(1);
+    document.getElementById('statActual').textContent = a.toFixed(1);
+    document.getElementById('statMs').textContent = Math.round(1000/state.hz);
+    document.getElementById('statCount').textContent = state.count;
+    Object.keys(sliders).forEach(function(k){ sliders[k].render(); });
+  }
+  function loop(now){
+    if(!state.running) return;
+    var interval=1000/state.hz;
+    if(!state.lastChange) state.lastChange=now;
+    if(now-state.lastChange>=interval){
+      state.lastChange=now;
+      applyColor(nextColor());
+      state.count++; state.changeTimes.push(now);
+      // keep stats in details fresh without covering centre
+      document.getElementById('statCount').textContent=state.count;
+      document.getElementById('statActual').textContent=actualHz().toFixed(1);
+    }
+    state.rafId=requestAnimationFrame(loop);
+  }
+  function start(){
+    if(state.running) return;
+    closeSwatches();
+    state.running=true; state.lastChange=0; state.changeTimes=[];
+    centerOverlay.classList.add('hidden');
+    applyColor(nextColor());
+    state.rafId=requestAnimationFrame(loop);
+    syncUI();
+  }
+  function stop(){
+    state.running=false;
+    if(state.rafId) cancelAnimationFrame(state.rafId);
+    state.changeTimes=[];
+    if(!state.picking) centerOverlay.classList.remove('hidden');
+    syncUI();
+  }
+  document.getElementById('startBtn').addEventListener('click', function(e){ e.stopPropagation(); start(); });
+  // Tapping the solid centre while flashing stops it (edge sliders / buttons stopPropagation, so they never trigger this)
+  document.getElementById('flashShell').addEventListener('click', function(e){
+    if(state.running && !state.picking && e.target.closest('.edge,#swatchPanel,button')===null) stop();
+    else if(state.running && e.target.id==='flashColor') stop();
+  });
+  setInterval(function(){ if(!state.running) syncUI(); }, 700);
+
+  /* ---------- charm scaling ---------- */
+  function fitCharm(){
+    if(document.documentElement.dataset.hatchTarget!=='charm') return;
+    var shell=document.getElementById('flashShell');
+    var s=Math.min(window.innerWidth, window.innerHeight)/480;
+    shell.style.transform='translate(-50%,-50%) scale('+s+')';
+  }
+  window.addEventListener('resize', fitCharm);
+  document.addEventListener('contextmenu', function(e){ if(document.documentElement.dataset.hatchTarget==='charm') e.preventDefault(); });
+
+  applyColor(state.colorA);
+  syncUI(); fitCharm();
+})();
+</script>
+</body>
+</html>
